@@ -1,5 +1,5 @@
 // =========================
-// messages
+// messages : lưu  trữ các tin nhắn trong cuộc trò chuyện
 // =========================
 
 export type MessageType =
@@ -16,17 +16,16 @@ export interface Message {
   conversationId: string;
   senderId: string;
 
-  content: string | null;
+  content: string | null; // nội dung tin nhắn 
 
   messageType: MessageType;
 
-  replyToMessageId: string | null;
+  replyToMessageId: string | null; // uuid của tin nhắn mà người dùng đang trả lời (reply)
+  createdAt: Date; // thời gian gửi tin nhắn
 
-  createdAt: Date;
+  editedAt: Date | null; // thời gian chỉnh sửa tin nhắn, nếu chưa chỉnh sửa thì là null
 
-  editedAt: Date | null;
-
-  deletedAt: Date | null;
+  deletedAt: Date | null;// thời gian xóa tin nhắn, nếu chưa xóa thì là null
 }
 
 export interface MessageItem {

@@ -15,9 +15,9 @@ export interface User {
   passwordHash: string;
   displayName: string;
   avatarUrl: string | null;
-  bio: string | null;
-  status: UserStatus;
-  lastSeenAt: Date | null;
-  createdAt: Date;
-  updatedAt: Date;
+  bio: string | null; // Tiểu sử người dùng
+  status: UserStatus; // Trạng thái tài khoản
+  lastSeenAt: Date | null; // Thời gian người dùng hoạt động lần cuối
+  createdAt: Date; // Thời gian tạo tài khoản
+  updatedAt: Date; // Thời gian cập nhật thông tin tài khoản gần nhất
 }

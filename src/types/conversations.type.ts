@@ -1,5 +1,6 @@
 // =========================
-// conversations
+// conversations : cuộc trò chuyện 
+// đại diện cho một phòng chat, có thể là chat cá nhân hoặc chat nhóm.
 // =========================
 
 import { MessageType } from "./messages.type";
@@ -11,10 +12,10 @@ export interface Conversation {
   type: ConversationType;
 
   // Chỉ dùng với group
-  name: string | null;
-  avatarUrl: string | null;
+  name: string | null; // tên nhóm
+  avatarUrl: string | null;// ảnh nhóm
 
-  createdBy: string; // User.id
+  createdBy: string; // User.id : người tạo cuộc trò chuyện
 
   createdAt: Date;
   updatedAt: Date;

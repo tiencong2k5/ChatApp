@@ -1,5 +1,5 @@
 // =========================
-// conversation_members
+// conversation_members : bảng trung gian thành viên cuộc trò chuyện, lk user với conversation
 // =========================
 
 export type ConversationRole =
@@ -8,18 +8,18 @@ export type ConversationRole =
   | "member";
 
 export interface ConversationMember {
-  id: string;
+  id: string; // PK 
 
   conversationId: string;
   userId: string;
 
-  role: ConversationRole;
+  role: ConversationRole; // vai trò trong phòng
 
   joinedAt: Date;
   leftAt: Date | null;
 
   lastReadMessageId: string | null;
 
-  isMuted: boolean;
-  isPinned: boolean;
+  isMuted: boolean; // có tắt thông báo hay không
+  isPinned: boolean; // có ghim cuộc trò chuyện hay không
 }
