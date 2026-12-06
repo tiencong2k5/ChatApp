@@ -1,12 +1,20 @@
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import { getFocusedRouteNameFromRoute } from "@react-navigation/native";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
+import { useEffect, useState } from "react";
 import ChatScreen from "../features/ChatHome/ChatScreen";
 import DirectoryScreen from "../features/Directory/DiretoryScreen";
 import NotificationScreen from "../features/Notification/NotificationScreen";
 import ProfileScreen from "../features/Setting/SettingScreen";
 import Ionicons from "@react-native-vector-icons/ionicons";
 import ChatDetailScreen from "../features/ChatDetail/ChatDetailScreen";
+import CreateGroupScreen from "../features/ChatHome/CreateGroupScreen";
+import { useAuth } from "../Context/AuthContext";
+import { subscribeToUnreadNotificationCount } from "../services/firebase/notificationService";
+import {
+    prepareLocalNotifications,
+    subscribeToBackgroundLocalNotifications,
+} from "../services/firebase/localNotifications";
 import type { ChatStackParamList, MainTabsParamList } from "./navigation.types";
 
 
@@ -19,12 +27,48 @@ function ChatsStackNavigator() {
         <ChatStack.Navigator screenOptions={{ headerShown: false }}>
             <ChatStack.Screen name="ChatHome" component={ChatScreen} />
             <ChatStack.Screen name="ChatDetailScreen" component={ChatDetailScreen} />
+            <ChatStack.Screen name="CreateGroup" component={CreateGroupScreen} />
         </ChatStack.Navigator>
     );
 }
 
 function MainTabs() {
-    
+    const { user } = useAuth();
+    const [notificationCount, setNotificationCount] = useState(0);
+
+    useEffect(() => {
+        if (!user?.uid) {
+            setNotificationCount(0);
+            return;
+        }
+        return subscribeToUnreadNotificationCount(
+            user.uid,
+            setNotificationCount,
+            error => console.error("Could not read notification badge count.", error),
+        );
+    }, [user?.uid]);
+
+    useEffect(() => {
+        if (!user?.uid) {
+            return;
+        }
+        let cancelled = false;
+        let unsubscribe: (() => void) | undefined;
+        const onError = (error: Error) =>
+            console.error("Could not display a local notification.", error);
+        prepareLocalNotifications()
+            .then(() => {
+                if (!cancelled) {
+                    unsubscribe = subscribeToBackgroundLocalNotifications(user.uid, onError);
+                }
+            })
+            .catch(onError);
+        return () => {
+            cancelled = true;
+            unsubscribe?.();
+        };
+    }, [user?.uid]);
+
     return ( 
         <Tab.Navigator 
             screenOptions={({route}) => ({
@@ -49,13 +93,24 @@ function MainTabs() {
                 options={({ route }) => ({
                     title: 'Đoạn chat',
                     tabBarStyle:
-                        getFocusedRouteNameFromRoute(route) === 'ChatDetailScreen'
+                        ['ChatDetailScreen', 'CreateGroup'].includes(
+                            getFocusedRouteNameFromRoute(route) ?? '',
+                        )
                             ? { display: 'none' }
                             : undefined,
                 })}
             />
             <Tab.Screen name="People" component={DirectoryScreen} options={{title : 'Mọi người'}}/>
-            <Tab.Screen name="Notification" component={NotificationScreen} options={{title : 'Thông báo'}}/>
+            <Tab.Screen
+                name="Notification"
+                component={NotificationScreen}
+                options={{
+                    title: 'Thông báo',
+                    tabBarBadge: notificationCount > 0
+                        ? notificationCount > 99 ? '99+' : notificationCount
+                        : undefined,
+                }}
+            />
             <Tab.Screen name="Setting" component={ProfileScreen}/>
         </Tab.Navigator>
      );

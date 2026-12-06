@@ -93,8 +93,11 @@ function ChatScreen({ navigation }: Props) {
       receiverId: conversation.receiverId,
       userName: conversation.name,
       avatar: conversation.avatarUrl,
+      memberIds: conversation.memberIds,
     });
   };
+
+  const openCreateGroup = () => navigation.navigate('CreateGroup');
 
   const openDirectory = () => {
     navigation
@@ -169,6 +172,14 @@ function ChatScreen({ navigation }: Props) {
           accessibilityLabel="Bắt đầu cuộc trò chuyện mới"
         >
           <Text style={styles.newChatButtonText}>＋ Tin nhắn mới</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={styles.createGroupButton}
+          onPress={openCreateGroup}
+          accessibilityRole="button"
+          accessibilityLabel="Tạo nhóm mới"
+        >
+          <Text style={styles.createGroupButtonText}>＋ Nhóm</Text>
         </TouchableOpacity>
       </View>
 
@@ -262,6 +273,18 @@ const styles = StyleSheet.create({
   },
   newChatButtonText: {
     color: '#0084FF',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  createGroupButton: {
+    marginLeft: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 9,
+    borderRadius: 18,
+    backgroundColor: '#F1F5F9',
+  },
+  createGroupButtonText: {
+    color: '#334155',
     fontSize: 13,
     fontWeight: '700',
   },

@@ -13,16 +13,19 @@ import {
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '../../Context/AuthContext';
-import { markConversationAsRead } from '../../services/firebase/chat';
-import {
-  subscribeToHomeConversations,
-} from '../../services/firebase/homeConversations';
-import type { HomeConversation } from '../../services/firebase/homeConversations';
 import type { MainTabsParamList } from '../../navigation/navigation.types';
+import {
+  markAllNotificationsRead,
+  markNotificationRead,
+  subscribeToNotifications,
+} from '../../services/firebase/notificationService';
+import type { ChatNotification } from '../../services/firebase/notificationService';
+import { subscribeToUsers } from '../../services/firebase/users';
+import type { RealtimeUser } from '../../types/realtimeUser.type';
 
 type Props = BottomTabScreenProps<MainTabsParamList, 'Notification'>;
 
-const formatNotificationTime = (timestamp: number) => {
+const formatTime = (timestamp: number) => {
   if (!timestamp) {
     return '';
   }
@@ -37,102 +40,125 @@ const getInitial = (name: string) => name.trim().charAt(0).toUpperCase();
 
 function NotificationScreen({ navigation }: Props) {
   const { user } = useAuth();
-  const [conversations, setConversations] = useState<HomeConversation[]>([]);
+  const [notifications, setNotifications] = useState<ChatNotification[]>([]);
+  const [users, setUsers] = useState<RealtimeUser[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [isMarkingAllRead, setIsMarkingAllRead] = useState(false);
+  const [isUpdating, setIsUpdating] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   useEffect(() => {
     if (!user?.uid) {
-      setConversations([]);
+      setNotifications([]);
       setIsLoading(false);
       return;
     }
 
     setIsLoading(true);
     setErrorMessage(null);
-    const unsubscribe = subscribeToHomeConversations(
+    const unsubscribeNotifications = subscribeToNotifications(
       user.uid,
-      setConversations,
+      nextNotifications => {
+        setNotifications(nextNotifications);
+        setIsLoading(false);
+      },
       error => {
         setErrorMessage(error.message);
         setIsLoading(false);
       },
     );
+    const unsubscribeUsers = subscribeToUsers(setUsers, error => {
+      setErrorMessage(error.message);
+    });
 
-    return unsubscribe;
+    return () => {
+      unsubscribeNotifications();
+      unsubscribeUsers();
+    };
   }, [user?.uid]);
 
-  const unreadConversations = useMemo(
-    () => conversations.filter(conversation => conversation.unreadCount > 0),
-    [conversations],
+  const usersById = useMemo(() => new Map(users.map(item => [item.uid, item])), [users]);
+  const unreadCount = useMemo(
+    () => notifications.filter(notification => !notification.read).length,
+    [notifications],
   );
 
-  const openConversation = (conversation: HomeConversation) => {
-    navigation.navigate('Chats', {
-      screen: 'ChatDetailScreen',
-      params: {
-        conversationId: conversation.id,
-        receiverId: conversation.receiverId,
-        userName: conversation.name,
-        avatar: conversation.avatarUrl,
-      },
-    });
-  };
-
-  const markAllAsRead = async () => {
-    if (!user?.uid || isMarkingAllRead || unreadConversations.length === 0) {
+  const openNotification = async (item: ChatNotification) => {
+    if (!user?.uid) {
       return;
     }
-
-    setIsMarkingAllRead(true);
     try {
-      await Promise.all(unreadConversations.map(conversation =>
-        markConversationAsRead(conversation.id, user.uid),
-      ));
+      if (!item.read) {
+        await markNotificationRead(user.uid, item.id);
+      }
+      const sender = usersById.get(item.fromUid);
+      navigation.navigate('Chats', {
+        screen: 'ChatDetailScreen',
+        params: {
+          conversationId: item.convId,
+          receiverId: null,
+          userName: sender?.fullName || 'Cuộc trò chuyện',
+          avatar: sender?.avatar || null,
+        },
+      });
+    } catch (error) {
+      Alert.alert(
+        'Không mở được thông báo',
+        error instanceof Error ? error.message : 'Đã xảy ra lỗi không xác định.',
+      );
+    }
+  };
+
+  const markAllRead = async () => {
+    if (!user?.uid || isUpdating || unreadCount === 0) {
+      return;
+    }
+    setIsUpdating(true);
+    try {
+      await markAllNotificationsRead(user.uid, notifications);
     } catch (error) {
       Alert.alert(
         'Không thể cập nhật thông báo',
         error instanceof Error ? error.message : 'Đã xảy ra lỗi không xác định.',
       );
     } finally {
-      setIsMarkingAllRead(false);
+      setIsUpdating(false);
     }
   };
 
-  const renderNotification = ({ item }: { item: HomeConversation }) => (
-    <TouchableOpacity
-      style={styles.notificationItem}
-      onPress={() => openConversation(item)}
-      activeOpacity={0.7}
-      accessibilityRole="button"
-      accessibilityLabel={`Mở tin nhắn chưa đọc từ ${item.name}`}
-    >
-      <View style={styles.avatarContainer}>
-        {item.avatarUrl
-          ? <Image source={{ uri: item.avatarUrl }} style={styles.avatar} />
+  const renderNotification = ({ item }: { item: ChatNotification }) => {
+    const sender = usersById.get(item.fromUid);
+    const name = sender?.fullName || 'Người dùng';
+    const icon = item.type === 'group_added' ? 'people' : item.type === 'reaction' ? 'heart' : 'chatbubble';
+    return (
+      <TouchableOpacity
+        style={[styles.notificationItem, !item.read && styles.unreadItem]}
+        onPress={() => openNotification(item)}
+        activeOpacity={0.7}
+        accessibilityRole="button"
+        accessibilityLabel={`Mở thông báo từ ${name}`}
+      >
+        {sender?.avatar
+          ? <Image source={{ uri: sender.avatar }} style={styles.avatar} />
           : (
             <View style={[styles.avatar, styles.avatarFallback]}>
-              <Text style={styles.avatarInitial}>{getInitial(item.name)}</Text>
+              <Text style={styles.avatarInitial}>{getInitial(name)}</Text>
             </View>
           )
         }
-      </View>
-      <View style={styles.contentContainer}>
-        <Text style={styles.contentText} numberOfLines={2}>
-          <Text style={styles.userName}>{item.name} </Text>
-          <Text style={styles.unreadContentText}>đã gửi tin nhắn: {item.lastMessage}</Text>
-        </Text>
-        <Text style={styles.timeText}>{formatNotificationTime(item.updatedAt)}</Text>
-      </View>
-      <View style={styles.trailing}>
-        <View style={styles.unreadBadge}>
-          <Text style={styles.unreadCount}>{item.unreadCount > 99 ? '99+' : item.unreadCount}</Text>
+        <View style={styles.content}>
+          <Text style={styles.message} numberOfLines={2}>
+            <Text style={styles.senderName}>{name}: </Text>
+            {item.text}
+          </Text>
+          <Text style={styles.time}>{formatTime(item.createdAt)}</Text>
         </View>
-        <View style={styles.blueDot} />
-      </View>
-    </TouchableOpacity>
-  );
+        <View style={styles.trailing}>
+          <Text style={styles.typeIcon}>{icon === 'people' ? '👥' : icon === 'heart' ? '❤️' : '💬'}</Text>
+          {!item.read && <View style={styles.unreadDot} />}
+        </View>
+      </TouchableOpacity>
+    );
+  };
 
   return (
     <SafeAreaView style={styles.container}>
@@ -140,41 +166,36 @@ function NotificationScreen({ navigation }: Props) {
       <View style={styles.header}>
         <Text style={styles.headerTitle}>Thông báo</Text>
         <TouchableOpacity
-          onPress={markAllAsRead}
-          disabled={isMarkingAllRead || unreadConversations.length === 0}
+          onPress={markAllRead}
+          disabled={isUpdating || unreadCount === 0}
           accessibilityRole="button"
         >
-          <Text
-            style={[
-              styles.markAllText,
-              unreadConversations.length === 0 && styles.disabledMarkAllText,
-            ]}
-          >
-            {isMarkingAllRead ? 'Đang cập nhật...' : 'Đọc tất cả'}
+          <Text style={[styles.markAll, unreadCount === 0 && styles.disabledMarkAll]}>
+            {isUpdating ? 'Đang cập nhật…' : 'Đánh dấu tất cả đã đọc'}
           </Text>
         </TouchableOpacity>
       </View>
 
       {isLoading ? (
-        <View style={styles.centeredState}>
+        <View style={styles.centered}>
           <ActivityIndicator size="large" color="#0084FF" />
           <Text style={styles.stateText}>Đang tải thông báo...</Text>
         </View>
       ) : errorMessage ? (
-        <View style={styles.centeredState}>
+        <View style={styles.centered}>
           <Text style={styles.errorText}>{errorMessage}</Text>
         </View>
       ) : (
         <FlatList
-          data={unreadConversations}
+          data={notifications}
           keyExtractor={item => item.id}
           renderItem={renderNotification}
-          contentContainerStyle={unreadConversations.length === 0 && styles.emptyList}
           ItemSeparatorComponent={NotificationSeparator}
+          contentContainerStyle={notifications.length === 0 && styles.emptyList}
           ListEmptyComponent={(
             <View style={styles.emptyState}>
-              <Text style={styles.emptyTitle}>Bạn đã xem hết thông báo</Text>
-              <Text style={styles.stateText}>Tin nhắn mới sẽ xuất hiện ở đây.</Text>
+              <Text style={styles.emptyTitle}>Chưa có thông báo</Text>
+              <Text style={styles.stateText}>Tin nhắn và hoạt động mới sẽ hiện ở đây.</Text>
             </View>
           )}
         />
@@ -194,8 +215,8 @@ const styles = StyleSheet.create({
   },
   header: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
+    justifyContent: 'space-between',
     paddingHorizontal: 16,
     paddingVertical: 14,
     borderBottomWidth: 1,
@@ -204,20 +225,15 @@ const styles = StyleSheet.create({
   headerTitle: {
     color: '#0F172A',
     fontSize: 24,
-    fontWeight: 'bold',
+    fontWeight: '700',
   },
-  markAllText: {
+  markAll: {
     color: '#0084FF',
-    fontSize: 14,
+    fontSize: 12,
     fontWeight: '600',
   },
-  disabledMarkAllText: {
+  disabledMarkAll: {
     color: '#94A3B8',
-  },
-  emptyList: {
-    flexGrow: 1,
-    justifyContent: 'center',
-    paddingHorizontal: 24,
   },
   notificationItem: {
     minHeight: 82,
@@ -225,16 +241,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: 16,
     paddingVertical: 12,
+  },
+  unreadItem: {
     backgroundColor: '#EFF6FF',
   },
-  avatarContainer: {
-    marginRight: 12,
-  },
   avatar: {
-    width: 54,
-    height: 54,
-    borderRadius: 27,
+    width: 52,
+    height: 52,
+    borderRadius: 26,
     backgroundColor: '#E2E8F0',
+    marginRight: 12,
   },
   avatarFallback: {
     alignItems: 'center',
@@ -243,65 +259,47 @@ const styles = StyleSheet.create({
   },
   avatarInitial: {
     color: '#4338CA',
-    fontSize: 20,
+    fontSize: 19,
     fontWeight: '700',
   },
-  contentContainer: {
+  content: {
     flex: 1,
-    justifyContent: 'center',
   },
-  contentText: {
+  message: {
     color: '#334155',
     fontSize: 14,
     lineHeight: 20,
   },
-  userName: {
+  senderName: {
     color: '#0F172A',
     fontWeight: '700',
   },
-  unreadContentText: {
-    color: '#334155',
-    fontWeight: '600',
-  },
-  timeText: {
-    color: '#0084FF',
+  time: {
+    color: '#64748B',
     fontSize: 12,
-    fontWeight: '600',
     marginTop: 5,
   },
   trailing: {
     alignItems: 'center',
-    gap: 8,
     marginLeft: 8,
   },
-  unreadBadge: {
-    minWidth: 22,
-    height: 22,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 11,
-    backgroundColor: '#0084FF',
-    paddingHorizontal: 6,
+  typeIcon: {
+    fontSize: 17,
   },
-  unreadCount: {
-    color: '#FFFFFF',
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  blueDot: {
+  unreadDot: {
     width: 8,
     height: 8,
     borderRadius: 4,
     backgroundColor: '#0084FF',
+    marginTop: 6,
   },
   separator: {
     height: StyleSheet.hairlineWidth,
     backgroundColor: '#E2E8F0',
-    marginLeft: 82,
+    marginLeft: 80,
   },
-  centeredState: {
-    flex: 1,
-    alignItems: 'center',
+  emptyList: {
+    flexGrow: 1,
     justifyContent: 'center',
     paddingHorizontal: 24,
   },
@@ -312,7 +310,12 @@ const styles = StyleSheet.create({
     color: '#334155',
     fontSize: 16,
     fontWeight: '600',
-    textAlign: 'center',
+  },
+  centered: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 24,
   },
   stateText: {
     color: '#64748B',

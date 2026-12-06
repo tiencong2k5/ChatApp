@@ -9,10 +9,12 @@ export type ChatStackParamList = {
   ChatHome: undefined;
   ChatDetailScreen: {
     conversationId: string;
-    receiverId: string;
+    receiverId: string | null;
     userName: string;
     avatar: string | null;
+    memberIds?: string[];
   };
+  CreateGroup: undefined;
 };
 
 export type MainTabsParamList = {

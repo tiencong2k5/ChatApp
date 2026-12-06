@@ -78,6 +78,7 @@ function DirectoryScreen({ navigation }: Props) {
         receiverId: contact.uid,
         userName: contact.fullName,
         avatar: contact.avatar || null,
+        memberIds: [currentUser.uid, contact.uid],
       },
     });
   };
